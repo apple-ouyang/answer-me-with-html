@@ -2,18 +2,7 @@
 name: answer-me-with-html
 argument-hint: "[config [key value] | clean | update]"
 description: >-
-  用单页可视化 HTML 解释复杂问题：流程架构、方案对比权衡、排查诊断、多维表格、步骤分支或超过一屏的审核/决策清单。
-  用户说“没看懂”“讲细点”“画个图”“讲讲原理”“做个 HTML/页面”“一页看懂”“可视化”，或任何用一页图文比纯文本更清晰的回答时主动使用。
-  Turns an answer into a one-page visual HTML explainer: the model writes a short Markdown draft and
-  the bundled CLI builds one page. Use it proactively and liberally in replies to the user, without being asked, whenever a
-  page would help the reader more than plain text, even if plain text would also work: any explanation
-  of how something works or how parts relate (flow, request path, architecture, code or folder
-  structure, state machine, lifecycle, history); any comparison, trade-off or decision with pros and
-  cons; any diagnosis, review or investigation, especially with several causes or findings to rank;
-  any answer with a table, a numbered or ranked list, steps, branches or several sections; or when the
-  user says "I don't get it / draw it / explain visually / 讲讲原理 / 没看懂 / 画个图". Also for explainer
-  videos ("make a video", "做个视频") and for changing its settings. Skip for small talk, a short
-  follow-up question, a trivial one-line answer, or when the user asks for plain text.
+  把复杂架构、流程、方案对比、排查诊断或多维审核清单做成单页可视化 HTML（或解释视频）。用户说「用 HTML 回答」「给我 HTML」「写个 HTML 清单」「给我我来审核」「画个图」「可视化」「做个网页/页面」「一页看懂」「做个视频」时使用；需要直观图文才能讲清的复杂结构也可主动使用。短追问、一句能答清的问题、单纯问「啥意思/说人话」或用户要纯文本时不建新页。
 ---
 
 # Answer me with HTML: answer a complex question with one HTML page
