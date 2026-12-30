@@ -46,7 +46,7 @@ test('#320 scenario 5: delegation alone never starts a video', () => {
 
 test('#320: the audience is judged by recipient and request, and the description is for user replies', () => {
   assert.match(step1, /not by the host or agent name/);
-  assert.match(SKILL.split('\n---')[0], /proactively and liberally in replies to the user/);
+  assert.match(SKILL.split('\n---')[0], /复杂结构也可按需主动出页/);
 });
 
 // Review on #324: the always-on bullet and step 5 must agree with step 1's explicit-page case.

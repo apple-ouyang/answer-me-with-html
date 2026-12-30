@@ -180,6 +180,32 @@ test('cli render: a second default page in the same second gets -2 and keeps bot
   assert.match(readFileSync(first, 'utf8'), /First body\./);
 });
 
+test('cli render: an existing page opens once; a later render or patch does not open another tab', async () => {
+  const opened = [];
+  const home = join(dir, 'open-once-home');
+  const page = join(dir, 'open-once.html');
+  const call = (args, stdin) => main(args, {
+    stdout: sink().stream, stderr: sink().stream, stdin: Readable.from([stdin]),
+    env: { AM_HOME: home, AM_NO_UPDATE_CHECK: '1' }, cwd: dir, open: (f) => opened.push(f),
+  });
+  assert.equal(await call(['render', '-', '-o', page], GOOD), 0);
+  assert.deepEqual(opened, [page]);
+  const again = sink();
+  const code = await main(['render', '-', '-o', page], {
+    stdout: again.stream, stderr: sink().stream, stdin: Readable.from([GOOD]),
+    env: { AM_HOME: home, AM_NO_UPDATE_CHECK: '1' }, cwd: dir, open: (f) => opened.push(f),
+  });
+  assert.equal(code, 0, again.text);
+  assert.equal(opened.length, 1, 'a second render of the same file does not open');
+  assert.match(again.text, /Not opened again; this page already exists/);
+  assert.equal(await call(['render', '-', '-o', page, '--open'], GOOD), 0);
+  assert.equal(opened.length, 2, '--open forces another tab');
+  assert.equal(await call(['patch', page, '--panel', '流程'], '## A 流程\n改过。\n'), 0);
+  assert.equal(opened.length, 2, 'patch does not open');
+  assert.equal(await call(['patch', page, '--panel', '流程', '--open'], '## A 流程\n再改。\n'), 0);
+  assert.equal(opened.length, 3, 'patch --open does open');
+});
+
 test('cli video: the summary line names the theme', async () => {
   const r = await run(['video', '-', '--voice', 'off', '--theme', 'shadcn'], { stdin: '---\ntitle: V\n---\n## A\n> 一句。\n' });
   assert.equal(r.code, 0, r.err);
@@ -415,16 +441,15 @@ test('cli lint: checks only; warnings under strict return 1; off skips the check
 });
 
 test('cli lint: reports the same warnings as render, in the language of the draft', async () => {
-  const th = `---\nlang: th\n---\n## A Section\n${'ฉันกินข้าว'.repeat(10)}\n`; // lang-ok: draft text under test
+  const zh = '---\nlang: zh\n---\n## A Section\n我们对系统进行优化。\n'; // lang-ok: draft text under test
   const fr = '---\nlang: fr\n---\n## A Section\nPlease utilize the valve, and prior to the test make sure it was closed by the operator.\n';
   const warnLines = (out) => out.split('\n').filter((l) => /^ {2}L\d+ \[/.test(l));
-  for (const stdin of [th, fr, GOOD]) {
+  for (const stdin of [zh, fr, GOOD]) {
     const lint = warnLines((await run(['lint', '-'], { stdin })).out);
     const render = warnLines((await run(['render', '-'], { stdin })).out);
     assert.deepEqual(lint, render, `lint and render disagree on: ${stdin.slice(0, 40)}`);
   }
-  // The language-neutral rules measure the Thai sentence in words; the English rules stay out of the French draft.
-  assert.match(warnLines((await run(['lint', '-'], { stdin: th })).out)[0], /\[sentence-length\].*30 words/);
+  assert.match(warnLines((await run(['lint', '-'], { stdin: zh })).out)[0], /\[word\].*light verb/);
   assert.deepEqual(warnLines((await run(['lint', '-'], { stdin: fr })).out), []);
 });
 
@@ -686,6 +711,8 @@ test('shouldOpen: --no-open > AM_NO_OPEN > config open; --open forces opening', 
   assert.equal(shouldOpen({}, { AM_NO_OPEN: '0' }, { open: true }), true, 'AM_NO_OPEN=0 does not count as off');
   assert.equal(shouldOpen({}, { CI: 'true' }, { open: true }), false);
   assert.equal(shouldOpen({ open: true }, { AM_NO_OPEN: '1' }, { open: false }), true);
+  assert.equal(shouldOpen({}, {}, { open: true }, { already: true }), false, 'an existing file does not open again');
+  assert.equal(shouldOpen({ open: true }, {}, { open: false }, { already: true }), true, '--open still opens an existing file');
 });
 
 test('cli patch: a fake #am-source in the body must not overwrite the page', async () => {

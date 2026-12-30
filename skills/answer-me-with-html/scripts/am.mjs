@@ -11179,8 +11179,6 @@ var ZH_WORDS = Object.freeze([
 ]);
 
 // src/lint/ste.js
-var LIMITS = { zh: { procedural: 35, descriptive: 45 }, en: { procedural: 20, descriptive: 25 } };
-var MAX_SENTENCES = 6;
 var ABBR = /\b(e\.g|i\.e|etc|vs|cf|approx|Fig|No)\./gi;
 var PASSIVE = /\b(?:am|is|are|was|were|be|been|being)\s+(?:\w+ly\s+)?(\w+ed|known|done|made|given|taken|seen|written|built|shown|sent|kept|held|found|set|put|run|begun|chosen|driven|broken)\b/i;
 var EN_RE = Object.entries(EN_WORDS3).sort((a3, b) => b[0].length - a3[0].length).map(([word, suggestion]) => ({ re: new RegExp(`\\b${word.replace(/ /g, "\\s+")}\\b`, "gi"), word, suggestion }));
@@ -11193,13 +11191,6 @@ function sentenceLength(sentence) {
   const cjk = [...sentence].filter(isCJK).filter((c) => !/[，。！？；：、（）「」『』“”‘’《》]/.test(c)).length;
   const words3 = sentence.match(/[A-Za-z0-9][\w'’-]*/g)?.length ?? 0;
   return cjk >= 4 || cjk > words3 ? { lang: "zh", count: cjk + words3 } : { lang: "en", count: words3 };
-}
-var CJK_TEXT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
-function neutralLength(sentence) {
-  const han = sentence.match(CJK_TEXT)?.length ?? 0;
-  const rest = sentence.replace(CJK_TEXT, " ");
-  const words3 = countWords(rest);
-  return han >= 4 || han > words3 ? { lang: "zh", count: han + words3 } : { lang: "en", count: words3 };
 }
 var RULE_LANGUAGES = /* @__PURE__ */ new Set(["zh", "en", "ja"]);
 function ruleFamily(language) {
@@ -11227,13 +11218,6 @@ function clean(text2) {
   return stripMath(text2.replace(/~~[^~]*~~/g, "").replace(/`[^`]*`/g, "").replace(QUOTED, "")).replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/[*_]{1,3}/g, "");
 }
 function lintMarkdown(text2, startLine, out, family) {
-  let para = null;
-  const flush = () => {
-    if (para && para.count > MAX_SENTENCES) {
-      out.push({ line: para.line, rule: "paragraph-length", message: `paragraph has ${para.count} sentences (max ${MAX_SENTENCES})` });
-    }
-    para = null;
-  };
   let inHtml = false;
   let inMath = false;
   text2.split("\n").forEach((raw, i) => {
@@ -11242,19 +11226,18 @@ function lintMarkdown(text2, startLine, out, family) {
     if (/^<(div|svg|table|details|figure)/i.test(t)) inHtml = true;
     if (inHtml) {
       if (/<\/(div|svg|table|details|figure)>\s*$/i.test(t)) inHtml = false;
-      return flush();
+      return;
     }
     if (inMath) {
       if (!t || closesDisplay(t)) inMath = false;
-      return flush();
+      return;
     }
     if (opensDisplay(raw) || isDisplayLine(raw)) {
       inMath = opensDisplay(raw);
-      return flush();
+      return;
     }
-    if (!t || /^#{1,6}\s/.test(t) || /^[-*_]{3,}$/.test(t)) return flush();
+    if (!t || /^#{1,6}\s/.test(t) || /^[-*_]{3,}$/.test(t)) return;
     if (t.startsWith("|")) {
-      flush();
       if (/^\|?[\s:|-]+\|?$/.test(t)) return;
       const cells = t.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
       if (cells.some((c) => /^(no|✗|✘)(\s|$)/.test(c))) return;
@@ -11263,16 +11246,12 @@ function lintMarkdown(text2, startLine, out, family) {
     }
     const list2 = t.match(/^(?:([-*+])|(\d+)[.)])\s+(.*)$/);
     if (list2) {
-      flush();
       checkUnit(clean(list2[3]), line, list2[2] ? "procedural" : "descriptive", out, family);
       return;
     }
     const body = clean(t.replace(/^>\s*/, ""));
-    const n = checkUnit(body, line, "descriptive", out, family);
-    if (!para) para = { line, count: 0 };
-    para.count += n;
+    checkUnit(body, line, "descriptive", out, family);
   });
-  flush();
 }
 function checkUnit(text2, line, kind2, out, family) {
   const sentences = splitSentences(text2);
@@ -11281,13 +11260,7 @@ function checkUnit(text2, line, kind2, out, family) {
   const chineseRules = zhFamily && !ja;
   const englishRules = family !== "neutral";
   for (const s of sentences) {
-    const { lang, count: count2 } = family === "neutral" ? neutralLength(s) : sentenceLength(s);
-    const limit = LIMITS[lang][kind2];
-    if (count2 > limit) {
-      const unit = lang === "zh" ? "characters" : "words";
-      const preview2 = s.length > 24 ? `${s.slice(0, 24)}\u2026` : s;
-      out.push({ line, rule: "sentence-length", message: `${kind2 === "procedural" ? "step" : "sentence"} has ${count2} ${unit} (max ${limit}): "${preview2}"` });
-    }
+    const { lang } = sentenceLength(s);
     if (englishRules && kind2 === "procedural" && lang === "en" && PASSIVE.test(s)) {
       out.push({ line, rule: "passive", message: `possible passive voice: "${s.match(PASSIVE)[0]}"`, suggestion: "use active voice" });
     }
@@ -14046,7 +14019,7 @@ async function renderVideo(source, { provider = null, cacheDir, defaults: defaul
   if (problem) throw new ParseError(problem, 0);
   const meta = picked.theme === AUTO ? { ...picked, theme: pickTheme({ scope: "video" }) } : picked;
   const language = resolveLanguage({ declared: meta.lang, previous: previousLanguage, text: source });
-  const warnings = meta.style === "off" ? [] : lintDoc(video.doc, language).filter((w) => w.rule !== "paragraph-length");
+  const warnings = meta.style === "off" ? [] : lintDoc(video.doc, language);
   if (meta.style === "strict" && warnings.length) throw new LintError(warnings);
   const beats = allBeats(video);
   const languageOf = (text2) => language.declared ? language.tag : detectLang(text2);
@@ -15632,6 +15605,7 @@ Usage:
 - Output goes to ~/.answer-me-with-html/pages/ by default (change it with the AM_HOME environment variable).
 - A page with STE, code or ref warnings does not open. Fix the draft and render again with --replace <page>: the earlier page is deleted once the new one is written.
 - Set auto-open, the default theme and more with am config; --open / --no-open apply to this run only.
+  A page file that already exists does not open again. The first write opens once. Pass --open to open that file again.
 - am patch reads the source draft from the page's hidden #am-source, changes only the ## section that --panel names, and writes the page back to the same path.`;
 var FORMAT = `Draft format (extended Markdown)
 
@@ -15907,11 +15881,12 @@ function oldNodeHint(version = process.version) {
   if (Number(version.slice(1).split(".")[0]) >= 20) return "";
   return `Answer me with HTML needs Node.js 20 or newer (found ${version}). Update Node.js: https://nodejs.org/`;
 }
-function shouldOpen(opts, env, config) {
+function shouldOpen(opts, env, config, extra = {}) {
   if (opts.open) return true;
   if (opts["no-open"]) return false;
   if (env.AM_NO_OPEN && env.AM_NO_OPEN !== "0") return false;
   if (env.CI) return false;
+  if (extra.already) return false;
   return config.open !== false;
 }
 async function cmdRender(src, opts, ctx, baseDir, from) {
@@ -15933,14 +15908,15 @@ async function cmdRender(src, opts, ctx, baseDir, from) {
   }
   const file = outputPath("pages", nameSource(result.meta), opts, ctx, pages);
   if (!file) return 2;
+  const already = existsSync8(file);
   const written = emit(result, file, ctx, { fallback: opts.out ? void 0 : "pages", pages, modeFrom: replaced });
   if (!written) return 1;
   if (opts.out && !extname3(file)) print("! -o names a file without an extension; use .html for an HTML page");
   if (replaced && replaced !== resolve8(written)) removeEarlier(replaced, ctx);
   keepDraft(result, src, from, ctx);
-  const held = !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
+  const held = !already && !opts.open && hasRetryWarnings(result) && shouldOpen(opts, ctx.env, config.values);
   if (held) print(`  Not opened because of the warnings; to render again, add --replace ${written}`);
-  return finish(written, held ? { ...opts, "no-open": true } : opts, config, ctx, result);
+  return finish(written, held ? { ...opts, "no-open": true } : opts, config, ctx, result, { already });
 }
 var updateFor = (config, { env, io }) => pageUpdate(readState(amHome(env)), VERSION, io.scriptPath, env, config.values);
 var hasWarnings = (result) => hasRetryWarnings(result) || (result.stats.componentWarnings ?? []).length > 0 || (result.stats.htmlWarnings ?? []).length > 0;
@@ -16174,7 +16150,7 @@ async function cmdPatch(htmlArg, fromArg, opts, ctx) {
     return reportError(e, fail);
   }
   if (!emit(result, file, ctx, { note: video ? " (an MP4 or WebM with the same name is not updated; run am video --mp4 or --webm again if you need it)" : "", inPlace: true, pages })) return 1;
-  return finish(file, opts, config, ctx, result);
+  return finish(file, opts, config, ctx, result, { already: true });
 }
 async function cmdExport(arg, opts, ctx) {
   const { fail, print, env, io } = ctx;
@@ -16233,6 +16209,7 @@ async function cmdVideo(src, opts, ctx, from) {
   }
   file ??= outputPath("videos", nameSource(result.meta), opts, ctx);
   if (!file) return 2;
+  const already = existsSync8(file);
   const written = emit(result, file, ctx, { fallback: opts.out ? void 0 : "videos" });
   if (!written) return 1;
   if (opts.out && !extname3(file)) print("! -o names a file without an extension; use .html for an HTML page");
@@ -16240,7 +16217,7 @@ async function cmdVideo(src, opts, ctx, from) {
   for (const format of ["mp4", "webm"]) {
     if (opts[format] && !await exportVideo(written, result.wav, format, ctx)) return 1;
   }
-  return finish(written, opts, config, ctx, result);
+  return finish(written, opts, config, ctx, result, { already });
 }
 function validVoice(voice, fail) {
   if (VOICES.includes(voice)) return true;
@@ -16476,12 +16453,16 @@ function summaryLine(result) {
   return `${meta.template} \xB7 ${meta.theme} \xB7 ${count(stats.panels, "panel")}${comps ? ` \xB7 ${comps}` : ""}`;
 }
 var count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-function finish(file, opts, config, ctx, result) {
+function finish(file, opts, config, ctx, result, extra = {}) {
   if (config.values.mirror_asks === false && result?.stats?.components?.ask > 0)
     ctx.print("! Ask mirroring is off: do not put the page's asks into the host's question tool; the page's Reply button is the only answer channel.");
   printHints(config, ctx);
-  if (shouldOpen(opts, ctx.env, config.values)) (ctx.io.open ?? openFile)(file);
+  openWritten(file, opts, config, ctx, extra);
   return 0;
+}
+function openWritten(file, opts, config, ctx, extra = {}) {
+  if (shouldOpen(opts, ctx.env, config.values, extra)) (ctx.io.open ?? openFile)(file);
+  else if (extra.already && shouldOpen(opts, ctx.env, config.values)) ctx.print("  Not opened again; this page already exists. Pass --open to open it.");
 }
 function printHints(config, { env, io, print }) {
   try {
@@ -16694,11 +16675,12 @@ function cmdTheme(action, target, opts, ctx) {
   const files = ["light", "dark"].map((mode) => {
     const result = renderDoc(specimenDraft(name2, mode), { theme: name2, mode, style: "off" }, {}, { themes: themes2, colophon: config.values.colophon });
     const file = outputPath("pages", `theme-${name2}-${mode}`, {}, ctx, pages);
+    const already = existsSync8(file);
     writePage(file, result.html, env, pages);
     print(`\u2713 ${file}`);
-    return file;
+    return { file, already };
   });
-  if (shouldOpen(opts, env, config.values)) files.forEach((f2) => (io.open ?? openFile)(f2));
+  for (const { file, already } of files) openWritten(file, opts, config, { env, io, print }, { already });
   return 0;
 }
 function cmdHelp(name2, { print, fail }) {
